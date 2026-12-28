@@ -1,5 +1,6 @@
 // Piezas de interfaz reutilizables.
-import { html, raw, L, timeAgo, fmtDate } from './util.js';
+import { html, raw, L, timeAgo, fmtDate, thumbOf } from './util.js';
+import { compat, LEVEL, levelOf } from './match.js';
 
 const I = {
   home: '<path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -27,6 +28,9 @@ const I = {
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.500"/>',
   book: '<path d="M5 4h9a4 4 0 0 1 4 4v12H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
+  match: '<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 };
 export const icon = (n, cls = '') => raw(`<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(I[n] || '').replace(/(\d\.\d)00\b/g, '$1')}</svg>`);
 
@@ -38,11 +42,22 @@ export const avatar = (p, cls = '') => p?.avatar_url
 
 export const petTags = (p) => html`<span class="chip">${L.age[p.age_group]}</span><span class="chip">${L.size[p.size]}</span><span class="chip">${L.sex[p.sex]}</span>`;
 
-export function petCard(p, favs = []) {
+// Anillo de compatibilidad: el porcentaje dibujado como un círculo que se llena.
+const ringSvg = (score) => raw(`<svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5" pathLength="100"/><circle class="fill" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="${Math.round(score)} 100"/></svg>`);
+export const ring = (score, size = '') => html`<span class="ring ${size} ${levelOf(score)}" role="img" aria-label="${score} % de compatibilidad">${ringSvg(score)}<b aria-hidden="true">${score}<i>%</i></b></span>`;
+export const matchPill = (c) => html`<span class="match-pill ${c.level}" role="img" aria-label="${c.score} % de compatibilidad: ${LEVEL[c.level]}">${ringSvg(c.score)}<b aria-hidden="true">${c.score} %</b></span>`;
+const WHY_ICON = { ok: 'check', warn: 'alert', no: 'x' };
+export const whyList = (why, max = 5) => why.length
+  ? html`<ul class="why">${why.slice(0, max).map((w) => html`<li class="${w.kind}">${icon(WHY_ICON[w.kind])}<span>${w.text}</span></li>`)}</ul>`
+  : html`<p class="muted">Con lo que usted respondió, no vemos nada en contra.</p>`;
+
+export function petCard(p, favs = [], prefs = null) {
   const fav = favs.includes(p.id);
+  const c = prefs && p.status !== 'adoptado' ? compat(p, prefs) : null;
   return html`<article class="pet-card">
     <a href="#/mascota/${p.id}" class="pet-photo">
-      <img src="${p.photos?.[0] || ''}" alt="Foto de ${p.name}" loading="lazy">
+      <img src="${thumbOf(p.photos?.[0])}" data-full="${p.photos?.[0] || ''}" alt="Foto de ${p.name}" loading="lazy">
+      ${c ? matchPill(c) : ''}
       ${p.status !== 'disponible' ? html`<span class="badge ${p.status === 'adoptado' ? 'ok' : 'warn'} over">${L.petStatus[p.status]}</span>` : ''}
     </a>
     <button class="fav ${fav ? 'on' : ''}" data-fav="${p.id}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de favoritos' : 'Guardar en favoritos'}: ${p.name}">${icon('heart')}</button>
@@ -54,14 +69,18 @@ export function petCard(p, favs = []) {
   </article>`;
 }
 
-export function lostCard(r) {
+export const lostTitle = (r) => r.pet_name || (r.species === 'gato' ? 'Gato' : r.species === 'perro' ? 'Perro' : 'Mascota') + ' sin nombre';
+export const fmtKm = (d) => (d < 1 ? `${Math.max(50, Math.round(d * 20) * 50)} m` : `${d.toFixed(d < 10 ? 1 : 0).replace('.', ',')} km`);
+
+// similar: cuántos avisos del otro tipo se le parecen. dist: km desde la persona, si compartió su ubicación.
+export function lostCard(r, { similar = 0, dist = null } = {}) {
   return html`<a class="lost-card ${r.kind} ${r.status === 'resuelta' ? 'done' : ''}" href="#/perdidas/${r.id}">
-    <img src="${r.photo || ''}" alt="" loading="lazy">
+    <img src="${thumbOf(r.photo)}" data-full="${r.photo || ''}" alt="" loading="lazy">
     <div>
-      <span class="badge ${r.status === 'resuelta' ? 'ok' : r.kind === 'perdida' ? 'alert' : 'info'}">${r.status === 'resuelta' ? 'De vuelta en casa' : L.kind[r.kind]}</span>
-      <h3>${r.pet_name || (r.species === 'gato' ? 'Gato' : r.species === 'perro' ? 'Perro' : 'Mascota') + ' sin nombre'}</h3>
+      <span class="row tight"><span class="badge ${r.status === 'resuelta' ? 'ok' : r.kind === 'perdida' ? 'alert' : 'info'}">${r.status === 'resuelta' ? 'De vuelta en casa' : L.kind[r.kind]}</span>${similar ? html`<span class="badge sun">${similar === 1 ? '1 coincidencia' : `${similar} coincidencias`}</span>` : ''}</span>
+      <h3>${lostTitle(r)}</h3>
       <p class="where">${icon('pin')}${r.canton ? r.canton + ', ' : ''}${r.province}</p>
-      <p class="muted small">${r.kind === 'perdida' ? 'Se perdió' : 'Se encontró'} el ${fmtDate(r.event_date)}</p>
+      <p class="muted small">${dist != null ? html`<b class="dist">A ${fmtKm(dist)} de usted.</b> ` : ''}${r.kind === 'perdida' ? 'Se perdió' : 'Se encontró'} el ${fmtDate(r.event_date)}</p>
     </div>
   </a>`;
 }

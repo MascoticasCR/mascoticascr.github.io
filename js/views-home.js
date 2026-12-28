@@ -1,20 +1,21 @@
 // Portada, guías y normas.
 import { db } from './db.js';
-import { html, el, $, toast, timeAgo } from './util.js';
+import { html, el, $, timeAgo } from './util.js';
 import { icon, petCard, lostCard, pageHead } from './ui.js';
 import { mountDeck } from './deck.js';
+import { compat } from './match.js';
 import { state } from './state.js';
-
-export async function likePet(p) {
-  if (state.favs.includes(p.id)) return;
-  await db.toggleFavorite(p.id);
-  state.favs.push(p.id);
-  toast(`${p.name} quedó en sus favoritos`);
-}
+import { likePet } from './views-adopt.js';
 
 export async function Home() {
   const [pets, lost, stats, updates] = await Promise.all([db.listPets(), db.listLost(), db.stats(), db.listUpdates(3)]);
+  const me = db.userId();
+  const prefs = state.prefs;
   const fresh = pets.filter((p) => p.status === 'disponible');
+  // Con el test hecho, el mazo de la portada empieza por las que más combinan.
+  const deckPets = (prefs
+    ? fresh.map((p) => ({ p, s: compat(p, prefs)?.score ?? 0 })).sort((a, b) => b.s - a.s).map((x) => x.p)
+    : fresh).filter((p) => p.owner_id !== me).slice(0, 12);
   const v = el(html`
     <section class="hero">
       <div class="hero-copy">
@@ -28,24 +29,26 @@ export async function Home() {
       </div>
       <div class="hero-deck">
         <div id="deck" class="deck"></div>
-        <p class="deck-hint">Deslice a la derecha para guardar, a la izquierda para pasar.</p>
+        ${prefs
+          ? html`<p class="deck-hint">Primero las que más combinan con usted. <a class="link" href="#/match">Cambiar mis respuestas</a></p>`
+          : html`<a class="match-cta" href="#/match">${icon('match')}<span><b>¿Con quién hace match?</b><small>Ocho preguntas y verá su compatibilidad con cada mascota</small></span></a>`}
       </div>
     </section>
 
     ${lost.length ? html`<section class="band">
       <div class="band-head"><h2>Avisos recientes de mascotas perdidas</h2><a class="link" href="#/perdidas">Ver todos los avisos</a></div>
-      <div class="lost-row">${lost.slice(0, 6).map(lostCard)}</div>
+      <div class="lost-row">${lost.slice(0, 6).map((r) => lostCard(r))}</div>
     </section>` : ''}
 
     ${fresh.length ? html`<section class="band">
       <div class="band-head"><h2>Recién publicadas</h2><a class="link" href="#/adoptar">Ver el catálogo</a></div>
-      <div class="grid-pets">${fresh.slice(0, 8).map((p) => petCard(p, state.favs))}</div>
+      <div class="grid-pets">${fresh.slice(0, 8).map((p) => petCard(p, state.favs, p.owner_id === me ? null : prefs))}</div>
     </section>` : ''}
 
     <section class="band how">
       <h2>Cómo funciona una adopción aquí</h2>
       <ol class="steps">
-        <li><b>Encuentre.</b> Filtre por provincia, tamaño y edad, o deslice las tarjetas hasta que alguna le robe el corazón.</li>
+        <li><b>Encuentre.</b> Haga el test de match para ver primero las que combinan con su vida, o filtre por provincia, tamaño y edad y deslice las tarjetas.</li>
         <li><b>Cuente quién es.</b> Llene una sola vez un cuestionario corto sobre su casa, su tiempo y su experiencia. Nadie le pide sus ingresos.</li>
         <li><b>Espere la respuesta.</b> Quien cuida a la mascota lee su solicitud y decide. Si la acepta, se abre un chat privado entre ustedes.</li>
         <li><b>Conózcanse y adopte.</b> Coordinen una visita. Después, cuente cómo le va a su mascota para animar a otras familias.</li>
@@ -75,10 +78,11 @@ export async function Home() {
       <p>Cree una cuenta de organización, publique todos sus animales y reciba solicitudes ya filtradas. Pida la insignia de verificación cuando tenga su perfil listo.</p></div>
       <a class="btn sun" href="#/entrar?modo=registro&tipo=organizacion">Crear cuenta de organización</a>
     </section>`);
-  v.onMount = () => mountDeck($('#deck', v), fresh.slice(0, 12), {
+  v.onMount = () => mountDeck($('#deck', v), deckPets, {
     onLike: likePet,
-    emptyTpl: fresh.length
-      ? html`<div class="deck-empty"><p>Esas eran las más recientes. En el catálogo hay más.</p><a class="btn primary" href="#/adoptar">Ver el catálogo completo</a></div>`
+    prefs,
+    emptyTpl: deckPets.length
+      ? html`<div class="deck-empty"><p>Esas eran ${prefs ? 'las que más combinan con usted' : 'las más recientes'}. En el catálogo hay más.</p><a class="btn primary" href="#/adoptar">Ver el catálogo completo</a></div>`
       : html`<div class="deck-empty"><p>Todavía no hay mascotas publicadas. La primera puede ser la suya.</p><a class="btn primary" href="#/publicar">Dar en adopción</a></div>`,
   });
   return v;
@@ -155,6 +159,8 @@ export async function Rules() {
       <li><b>Cuenta:</b> su correo y contraseña (cifrada) para entrar. El correo no se muestra a nadie.</li>
       <li><b>Perfil público:</b> nombre, provincia y la descripción que usted escriba.</li>
       <li><b>Cuestionario de adopción:</b> es privado. Solo lo recibe la persona u organización a la que usted envía una solicitud.</li>
+      <li><b>Test de match:</b> sus respuestas se guardan solo en su dispositivo, salvo que usted ya tenga cuestionario de adopción: ahí lo mantienen al día. La compatibilidad se calcula en su navegador.</li>
+      <li><b>Su ubicación:</b> el botón «Cerca de mí» la usa para ordenar los avisos y no la guarda. En un aviso, solo se publica el punto que usted marque.</li>
       <li><b>Avisos de mascotas perdidas:</b> el teléfono de contacto que usted escriba ahí sí es público, porque de eso depende que la mascota vuelva. Puede cerrar el aviso cuando quiera.</li>
       <li>No vendemos datos, no mostramos publicidad y no usamos rastreadores. El mapa usa OpenStreetMap.</li>
     </ul>

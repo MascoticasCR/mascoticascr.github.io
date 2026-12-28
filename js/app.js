@@ -1,4 +1,5 @@
 // Arranque, navegación y marco de la página.
+import { CONFIG } from './config.js';
 import { db, isDemo } from './db.js';
 import { html, $, toast, dialog } from './util.js';
 import { icon, avatar } from './ui.js';
@@ -6,7 +7,8 @@ import { state, refreshSession, currentPath, go } from './state.js';
 import { Home, Guides, Rules } from './views-home.js';
 import { Adopt, PetDetail, Publish, Favorites, PublicProfile } from './views-adopt.js';
 import { LostList, LostDetail, ReportForm } from './views-lost.js';
-import { Login, Questionnaire, Applications, Chat, Profile } from './views-account.js';
+import { Login, Questionnaire, Applications, Chat, Profile, NewPassword } from './views-account.js';
+import { MatchTest } from './views-match.js';
 
 const ID = '([\\w-]+)';
 const routes = [
@@ -26,6 +28,8 @@ const routes = [
   [/^\/perfil$/, Profile, 'cuenta'],
   [/^\/guias$/, Guides, 'guias'],
   [/^\/normas$/, Rules, ''],
+  [/^\/match$/, MatchTest, 'adoptar'],
+  [/^\/nueva-clave$/, NewPassword, 'cuenta'],
 ];
 
 const main = $('#main');
@@ -35,7 +39,7 @@ function chrome() {
   const p = state.profile;
   const on = (s) => (s === section ? 'on' : '');
   $('#topbar').innerHTML = html`
-    ${isDemo ? html`<p class="demo-bar">Modo demostración: los datos son de ejemplo y se guardan solo en este navegador.</p>` : ''}
+    ${isDemo ? html`<p class="demo-bar">${CONFIG.PREVIEW ? 'Vista previa con datos de ejemplo. Aquí no cargan las calles del mapa ni la ubicación; en la página publicada sí.' : 'Modo demostración: los datos son de ejemplo y se guardan solo en este navegador.'}</p>` : ''}
     <div class="bar">
       <a class="logo" href="#/" aria-label="Mascoticas, inicio">${icon('paw')}<span>mascoticas</span></a>
       <nav class="top-nav" aria-label="Principal">
@@ -119,6 +123,12 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message, 'error'); }
 });
 
+// Si falta la miniatura de una foto, se muestra la foto completa.
+document.addEventListener('error', (e) => {
+  const i = e.target;
+  if (i.tagName === 'IMG' && i.dataset.full && i.getAttribute('src') !== i.dataset.full) i.src = i.dataset.full;
+}, true);
+
 // Instalación como app (PWA).
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; wireInstall(); });
@@ -127,7 +137,23 @@ function wireInstall() {
   b.hidden = !installEvt;
   b.onclick = async () => { installEvt?.prompt(); installEvt = null; b.hidden = true; };
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Enlaces que llegan desde los correos de Supabase (confirmar cuenta, cambiar contraseña):
+// Supabase ya los leyó al arrancar; aquí se limpia la dirección y se avisa qué pasó.
+{
+  const h = location.hash;
+  if (/(^#|&)(access_token|error|error_description)=/.test(h)) {
+    const err = /error_description=([^&]*)/.exec(h);
+    const signup = /type=signup/.test(h);
+    try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch { location.hash = '/'; }
+    if (err) {
+      const why = decodeURIComponent(err[1].replace(/\+/g, ' '));
+      setTimeout(() => toast(/expired|invalid/i.test(why) ? 'Ese enlace ya venció. Pida uno nuevo.' : 'No se pudo usar ese enlace. Pida uno nuevo.', 'error'), 300);
+    } else if (signup) setTimeout(() => toast('Su correo quedó confirmado. Le damos la bienvenida.'), 300);
+  }
+  if (db.takeRecovery()) { try { history.replaceState(null, '', location.pathname + location.search + '#/nueva-clave'); } catch { location.hash = '/nueva-clave'; } }
+}
 
 db.onAuth(async () => { await refreshSession(); render(); });
 window.addEventListener('hashchange', render);

@@ -32,6 +32,7 @@ create table public.pets (
   sex text not null check (sex in ('macho', 'hembra', 'desconocido')),
   size text not null check (size in ('pequeno', 'mediano', 'grande')),
   age_group text not null check (age_group in ('cachorro', 'joven', 'adulto', 'senior')),
+  energy text check (energy in ('baja', 'media', 'alta')),
   breed text,
   province text not null,
   canton text,

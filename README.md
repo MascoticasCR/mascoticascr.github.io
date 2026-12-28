@@ -20,7 +20,7 @@ Mientras `js/config.js` esté vacío, la página usa **datos de ejemplo** que se
 1. Cree una cuenta en [supabase.com](https://supabase.com) y un proyecto nuevo (región más cercana: East US).
 2. En **SQL Editor → New query**, pegue todo el contenido de `supabase/schema.sql` y presione **Run**.
 3. En **Authentication → URL Configuration**, ponga en *Site URL* la dirección de la página
-   (`https://disociadocr.github.io/Mascoticas/`) y agréguela también en *Redirect URLs*.
+   (`https://mascoticascr.github.io/`) y agréguela también en *Redirect URLs*.
 4. En **Project Settings → API**, copie *Project URL* y la llave *anon public* y péguelas en `js/config.js`.
 5. Suba el cambio. La franja de "Modo demostración" desaparece y la página queda con cuentas reales.
 
@@ -29,7 +29,7 @@ La llave *anon* es pública por diseño. Lo que protege los datos son las reglas
 ## Publicar en GitHub Pages
 
 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save.**
-En uno o dos minutos la página queda en `https://disociadocr.github.io/Mascoticas/`.
+En uno o dos minutos la página queda en `https://mascoticascr.github.io/`.
 
 ## Administración (por ahora, desde el panel de Supabase)
 

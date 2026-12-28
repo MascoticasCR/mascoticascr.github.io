@@ -24,14 +24,14 @@ function lostMatches(r, f) {
   if (!f.all && r.status !== 'activa') return false;
   return true;
 }
-const PET_FIELDS = ['name', 'species', 'sex', 'size', 'age_group', 'breed', 'province', 'canton', 'description', 'photos', 'vaccinated', 'sterilized', 'dewormed', 'good_with_kids', 'good_with_dogs', 'good_with_cats', 'special_needs', 'status'];
+const PET_FIELDS = ['name', 'species', 'sex', 'size', 'age_group', 'energy', 'breed', 'province', 'canton', 'description', 'photos', 'vaccinated', 'sterilized', 'dewormed', 'good_with_kids', 'good_with_dogs', 'good_with_cats', 'special_needs', 'status'];
 const LOST_FIELDS = ['kind', 'pet_name', 'species', 'sex', 'size', 'color', 'description', 'photo', 'province', 'canton', 'zone', 'lat', 'lng', 'event_date', 'contact_name', 'contact_phone', 'status'];
 const PROFILE_FIELDS = ['name', 'province', 'canton', 'bio', 'avatar_url'];
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 
 /* ---------------------------------------------------------------- Local */
 function makeLocal() {
-  const KEY = 'mascoticas-demo-v1';
+  const KEY = 'mascoticas-demo-v2';
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch { /* corrupto */ }
   if (!S || !S.pets) S = seed();
@@ -44,7 +44,7 @@ function makeLocal() {
   const need = () => { if (!S.session) throw new Error('Inicie sesión para continuar.'); return S.session; };
   const prof = (pid) => S.profiles.find((p) => p.id === pid) || null;
   const withOwner = (p) => p && ({ ...p, owner: prof(p.owner_id) });
-  const fullApp = (a) => { const p = S.pets.find((x) => x.id === a.pet_id); return { ...a, pet: p ? pick(p, ['id', 'name', 'photos', 'status', 'species', 'province', 'owner_id']) : null, adopter: prof(a.adopter_id), owner: prof(a.owner_id) }; };
+  const fullApp = (a) => { const p = S.pets.find((x) => x.id === a.pet_id); return { ...a, pet: p ? { ...p } : null, adopter: prof(a.adopter_id), owner: prof(a.owner_id) }; };
   const listeners = new Set();
   const emit = () => listeners.forEach((f) => f());
   const subs = new Map();
@@ -72,15 +72,21 @@ function makeLocal() {
     async demoLogin(pid) { S.session = pid; persist(); emit(); },
     async signOut() { S.session = null; persist(); emit(); },
     async resetPassword() { throw new Error('En modo demostración no se envían correos.'); },
-    resetDemo() { localStorage.removeItem(KEY); S = seed(); emit(); },
+    async updatePassword() { throw new Error('En modo demostración no hay contraseñas que cambiar.'); },
+    takeRecovery: () => false,
+    resetDemo() { try { localStorage.removeItem(KEY); } catch { /* sin almacenamiento */ } S = seed(); emit(); },
 
     async getProfile(pid) { return prof(pid); },
     async saveProfile(patch) { Object.assign(prof(need()), pick(patch, PROFILE_FIELDS)); persist(); },
     async getForm() { return S.forms[need()] || null; },
     async saveForm(data) { S.forms[need()] = data; persist(); },
 
-    async listPets(f = {}) {
-      return S.pets.filter((p) => (f.owner_id ? p.owner_id === f.owner_id : true) && (f.anyStatus ? true : OPEN.includes(p.status)) && petMatches(p, f)).sort(byNew).map(withOwner);
+    // Devuelve una página de resultados; la lista trae .total con el total de la búsqueda.
+    async listPets(f = {}, { limit = 300, offset = 0 } = {}) {
+      const all = S.pets.filter((p) => (f.owner_id ? p.owner_id === f.owner_id : true) && (f.anyStatus ? true : OPEN.includes(p.status)) && petMatches(p, f)).sort(byNew);
+      const page = all.slice(offset, offset + limit).map(withOwner);
+      page.total = all.length;
+      return page;
     },
     async getPet(pid) { return withOwner(S.pets.find((p) => p.id === pid)); },
     async getPetsByIds(ids) { return S.pets.filter((p) => ids.includes(p.id)).map(withOwner); },
@@ -179,6 +185,9 @@ const AUTH_ERRORS = [
   [/duplicate key.*applications/i, 'Ya envió una solicitud para esta mascota.'],
   [/row-level security/i, 'No tiene permiso para hacer esto.'],
   [/failed to fetch|network/i, 'Sin conexión. Revise su internet e intente de nuevo.'],
+  [/different from the old password|same.?password/i, 'La contraseña nueva debe ser distinta de la anterior.'],
+  [/weak.?password|password is known/i, 'Esa contraseña es muy fácil de adivinar. Pruebe con otra.'],
+  [/auth session missing|jwt expired/i, 'Su sesión venció. Entre de nuevo.'],
 ];
 const tr = (msg) => (AUTH_ERRORS.find(([re]) => re.test(msg)) || [0, msg])[1];
 
@@ -191,11 +200,14 @@ async function makeSupabase() {
   const need = () => { if (!user) throw new Error('Inicie sesión para continuar.'); return user.id; };
   const PUB = 'id,name,account_type,verified,avatar_url,province,canton,bio,created_at';
   const PET = `*, owner:profiles!owner_id(${PUB})`;
-  const APP = `*, pet:pets(id,name,photos,status,species,province,owner_id), adopter:profiles!adopter_id(${PUB}), owner:profiles!owner_id(${PUB})`;
+  const APP = `*, pet:pets(*), adopter:profiles!adopter_id(${PUB}), owner:profiles!owner_id(${PUB})`;
   const redirect = location.origin + location.pathname;
+  // Si la persona llega desde el correo de "Olvidé mi contraseña", hay que pedirle la nueva.
+  let recovery = /type=recovery/.test(location.hash);
 
   const ready = sb.auth.getSession().then(({ data }) => { user = data.session?.user || null; });
-  sb.auth.onAuthStateChange((_e, session) => {
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') recovery = true;
     const prev = user?.id; user = session?.user || null;
     if (prev !== user?.id) listeners.forEach((f) => f());
   });
@@ -212,18 +224,26 @@ async function makeSupabase() {
     async signIn({ email, password }) { ok(await sb.auth.signInWithPassword({ email, password })); },
     async signOut() { await sb.auth.signOut(); },
     async resetPassword(email) { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: redirect })); },
+    async updatePassword(password) { ok(await sb.auth.updateUser({ password })); },
+    takeRecovery() { const r = recovery; recovery = false; return r && !!user; },
 
     async getProfile(pid) { return ok(await sb.from('profiles').select(PUB).eq('id', pid).maybeSingle()); },
     async saveProfile(patch) { ok(await sb.from('profiles').update(pick(patch, PROFILE_FIELDS)).eq('id', need())); },
     async getForm() { const r = ok(await sb.from('adopter_forms').select('data').eq('user_id', need()).maybeSingle()); return r?.data || null; },
     async saveForm(data) { ok(await sb.from('adopter_forms').upsert({ user_id: need(), data, updated_at: new Date().toISOString() })); },
 
-    async listPets(f = {}) {
-      let q = sb.from('pets').select(PET).order('created_at', { ascending: false }).limit(300);
+    // Devuelve una página de resultados; la lista trae .total con el total de la búsqueda.
+    async listPets(f = {}, { limit = 300, offset = 0 } = {}) {
+      let q = sb.from('pets').select(PET, { count: 'exact' }).order('created_at', { ascending: false }).range(offset, offset + limit - 1);
       if (f.owner_id) q = q.eq('owner_id', f.owner_id);
       if (!f.anyStatus) q = q.in('status', OPEN);
       for (const k of ['species', 'size', 'age_group', 'sex', 'province']) if (f[k]) q = q.eq(k, f[k]);
-      return ok(await q).filter((p) => petMatches(p, { q: f.q }));
+      const text = String(f.q || '').replace(/[,()%*\\:"'.]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (text) q = q.or(['name', 'breed', 'description', 'canton', 'province'].map((c) => `${c}.ilike.%${text}%`).join(','));
+      const { data, error, count } = await q;
+      if (error) throw new Error(tr(error.message));
+      data.total = count ?? data.length;
+      return data;
     },
     async getPet(pid) { return ok(await sb.from('pets').select(PET).eq('id', pid).maybeSingle()); },
     async getPetsByIds(ids) { return ids.length ? ok(await sb.from('pets').select(PET).in('id', ids)) : []; },
@@ -303,10 +323,13 @@ async function makeSupabase() {
       const [available, adopted, lostActive, reunited] = await Promise.all([count('pets', 'status', OPEN), count('pets', 'status', ['adoptado']), count('lost_reports', 'status', ['activa']), count('lost_reports', 'status', ['resuelta'])]);
       return { available, adopted, lostActive, reunited };
     },
-    async uploadPhoto(blob) {
-      const path = `${need()}/${crypto.randomUUID()}.jpg`;
-      ok(await sb.storage.from('fotos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' }));
-      return sb.storage.from('fotos').getPublicUrl(path).data.publicUrl;
+    // Sube la foto y, al lado, su miniatura (foto-t.jpg) para el catálogo.
+    async uploadPhoto(blob, thumb) {
+      const base = `${need()}/${crypto.randomUUID()}`;
+      const opts = { contentType: 'image/jpeg', cacheControl: '31536000' };
+      ok(await sb.storage.from('fotos').upload(base + '.jpg', blob, opts));
+      if (thumb) await sb.storage.from('fotos').upload(base + '-t.jpg', thumb, opts); // si falla, se usa la foto completa
+      return sb.storage.from('fotos').getPublicUrl(base + '.jpg').data.publicUrl;
     },
   };
 }

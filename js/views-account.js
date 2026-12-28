@@ -1,9 +1,10 @@
 // Cuenta: entrar, cuestionario de adopción, solicitudes, chat y perfil.
 import { db, isDemo } from './db.js';
 import { html, el, $, $$, L, toast, dialog, confirmDialog, busy, formData, options, provOptions, timeAgo, fmtTime } from './util.js';
-import { icon, verified, avatar, empty, pageHead, field, check, petCard, lostCard } from './ui.js';
+import { icon, verified, avatar, empty, pageHead, field, check, petCard, lostCard, matchPill, whyList } from './ui.js';
 import { photoPicker } from './photos.js';
-import { state, go, needLogin, refreshSession } from './state.js';
+import { compat } from './match.js';
+import { state, go, needLogin, refreshSession, localPrefs, setForm } from './state.js';
 
 /* ---------------------------------------------------------------- Entrar */
 export async function Login(_p, query) {
@@ -51,6 +52,28 @@ export async function Login(_p, query) {
   return v;
 }
 
+/* ------------------------------------------------- Contraseña nueva */
+// Se llega aquí desde el correo de "Olvidé mi contraseña": Supabase ya abrió la sesión.
+export async function NewPassword() {
+  if (!db.userId()) { toast('Ese enlace ya no sirve. Pida uno nuevo desde «Entrar».', 'error'); go('/entrar'); return null; }
+  const v = el(html`<div class="auth">
+    <h1>Contraseña nueva</h1>
+    <p class="lead">Escriba la contraseña que usará de ahora en adelante.</p>
+    <form class="form" id="pw-form">
+      ${field('Contraseña nueva', html`<input type="password" name="password" required minlength="6" autocomplete="new-password">`, 'Mínimo 6 caracteres')}
+      ${field('Repítala', html`<input type="password" name="again" required minlength="6" autocomplete="new-password">`)}
+      <button class="btn primary big wide">Guardar contraseña</button>
+    </form>
+  </div>`);
+  $('#pw-form', v).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const d = formData(e.target);
+    if (d.password !== d.again) return toast('Las dos contraseñas no coinciden.', 'error');
+    busy(e.submitter, async () => { await db.updatePassword(d.password); toast('Contraseña guardada'); go('/perfil'); });
+  });
+  return v;
+}
+
 /* ---------------------------------------------------- Cuestionario */
 const Q = {
   housing: { casa: 'Casa', apartamento: 'Apartamento', finca: 'Finca o quinta' },
@@ -59,8 +82,10 @@ const Q = {
   hours_alone: { '<4': 'Menos de 4 horas', '4-8': 'Entre 4 y 8 horas', '>8': 'Más de 8 horas' },
   experience: { primera: 'Sería mi primera mascota', he_tenido: 'He tenido mascotas antes', tengo: 'Tengo mascotas ahora' },
   kids: { no: 'No', menores_6: 'Sí, menores de 6 años', mayores_6: 'Sí, de 6 años o más' },
+  other_pets_kind: { ninguna: 'No', perros: 'Perros', gatos: 'Gatos', ambos: 'Perros y gatos' },
+  activity: { tranquila: 'Tranquilo: casa y paseos cortos', activa: 'Activo: una caminata al día', muy_activa: 'Muy activo: correr, montaña o playa' },
 };
-const QL = { housing: 'Vivienda', tenure: 'Tenencia', outdoor: 'Espacio exterior', hours_alone: 'Horas sola al día', experience: 'Experiencia', kids: 'Niños en casa', other_pets: 'Otras mascotas', vet_plan: 'Atención veterinaria', if_moves: 'Si se muda o viaja', ref_name: 'Referencia', ref_phone: 'Teléfono de la referencia' };
+const QL = { housing: 'Vivienda', tenure: 'Tenencia', outdoor: 'Espacio exterior', hours_alone: 'Horas sola al día', activity: 'Ritmo de vida', experience: 'Experiencia', kids: 'Niños en casa', other_pets_kind: 'Otras mascotas', other_pets: 'Sobre sus otras mascotas', vet_plan: 'Atención veterinaria', if_moves: 'Si se muda o viaja', ref_name: 'Referencia', ref_phone: 'Teléfono de la referencia' };
 
 export function formSummary(q) {
   if (!q) return html`<p class="muted">Sin cuestionario.</p>`;
@@ -73,9 +98,12 @@ export function formSummary(q) {
 
 export async function Questionnaire(_p, query) {
   if (!needLogin()) return null;
-  const q = await db.getForm() || {};
+  const saved = await db.getForm();
+  // Si todavía no lo ha llenado, se aprovechan las respuestas del test de match.
+  const q = saved || localPrefs() || {};
   const v = el(html`
     ${pageHead('Cuestionario de adopción', 'Se llena una sola vez y acompaña cada solicitud que envíe. Solo lo ve la persona u organización a la que usted le escribe. No se piden ingresos.')}
+    ${!saved && localPrefs() ? html`<p class="note tip">Ya llenamos lo que usted respondió en el test de match. Revíselo y complete el resto.</p>` : ''}
     <form class="form" id="q-form">
       <fieldset><legend>Su hogar</legend><div class="form-grid">
         ${field('Tipo de vivienda', html`<select name="housing" required>${options(Q.housing, q.housing, 'Elija')}</select>`)}
@@ -85,9 +113,11 @@ export async function Questionnaire(_p, query) {
       </div></fieldset>
       <fieldset><legend>Su tiempo y experiencia</legend><div class="form-grid">
         ${field('Tiempo que pasaría sola al día', html`<select name="hours_alone" required>${options(Q.hours_alone, q.hours_alone, 'Elija')}</select>`)}
+        ${field('Su ritmo de vida', html`<select name="activity" required>${options(Q.activity, q.activity, 'Elija')}</select>`)}
         ${field('Experiencia con mascotas', html`<select name="experience" required>${options(Q.experience, q.experience, 'Elija')}</select>`)}
+        ${field('¿Tiene otras mascotas?', html`<select name="other_pets_kind" required>${options(Q.other_pets_kind, q.other_pets_kind, 'Elija')}</select>`)}
       </div>
-        ${field('Otras mascotas en casa', html`<input name="other_pets" maxlength="200" value="${q.other_pets || ''}" placeholder="Ninguna, o cuáles y cómo se llevan con otros animales">`)}
+        ${field('Cuéntenos de sus otras mascotas', html`<input name="other_pets" maxlength="200" value="${q.other_pets || ''}" placeholder="Cuáles son y cómo se llevan con otros animales">`, 'Opcional')}
       </fieldset>
       <fieldset><legend>Su plan</legend>
         ${field('¿Cómo cubriría alimento, vacunas y emergencias veterinarias?', html`<textarea name="vet_plan" rows="2" required maxlength="400">${q.vet_plan || ''}</textarea>`)}
@@ -107,7 +137,7 @@ export async function Questionnaire(_p, query) {
     </form>`);
   $('#q-form', v).addEventListener('submit', (e) => {
     e.preventDefault();
-    busy(e.submitter, async () => { await db.saveForm(formData(e.target)); toast('Cuestionario guardado'); go(query.next || '/perfil'); });
+    busy(e.submitter, async () => { const data = formData(e.target); await db.saveForm(data); setForm(data); toast('Cuestionario guardado'); go(query.next || '/perfil'); });
   });
   return v;
 }
@@ -118,13 +148,17 @@ const statusBadge = (s) => html`<span class="badge ${{ pendiente: 'warn', acepta
 function appCard(a, side) {
   const other = side === 'sent' ? a.owner : a.adopter;
   const chat = ['aceptada', 'completada'].includes(a.status);
+  // Para quien publica: compatibilidad estimada entre el cuestionario y la mascota.
+  const c = side === 'received' && a.pet ? compat(a.pet, a.questionnaire) : null;
   return html`<article class="app-card" data-app="${a.id}">
     <a class="app-pet" href="#/mascota/${a.pet_id}"><img src="${a.pet?.photos?.[0] || ''}" alt=""></a>
     <div class="app-main">
-      <div class="title-row"><h3>${a.pet?.name || 'Publicación eliminada'}</h3>${statusBadge(a.status)}</div>
+      <div class="title-row"><h3>${a.pet?.name || 'Publicación eliminada'}</h3>${statusBadge(a.status)}${c ? matchPill(c) : ''}</div>
       <p class="muted small">${side === 'sent' ? 'Enviada a' : 'De'} <a class="link" href="#/u/${other?.id}">${other?.name || 'Usuario'}</a> ${verified(other)} ${timeAgo(a.created_at)}</p>
       ${a.message ? html`<blockquote>${a.message}</blockquote>` : ''}
-      ${side === 'received' ? html`<details><summary>Ver cuestionario de adopción</summary>${formSummary(a.questionnaire)}</details>` : ''}
+      ${side === 'received' ? html`<details><summary>Ver cuestionario de adopción${c ? ' y compatibilidad' : ''}</summary>
+        ${c ? html`<div class="app-compat"><p class="label">Compatibilidad estimada con ${a.pet.name}: ${c.score} %</p>${whyList(c.why)}</div>` : ''}
+        ${formSummary(a.questionnaire)}</details>` : ''}
       ${side === 'sent' && a.status === 'pendiente' ? html`<p class="hint">Quien publica está revisando su solicitud. La respuesta aparecerá aquí.</p>` : ''}
       ${side === 'sent' && a.status === 'aceptada' ? html`<p class="note ok">¡Hay match! Ya pueden conversar y coordinar una visita.</p>` : ''}
       <div class="row">
@@ -232,13 +266,14 @@ export async function Profile() {
     <div class="quick">
       <a class="door" href="#/solicitudes">${icon('chat')}<span><b>Solicitudes y chats</b><small>Enviadas y recibidas</small></span></a>
       <a class="door" href="#/cuestionario">${icon('check')}<span><b>Cuestionario de adopción</b><small>${form ? 'Completo. Puede actualizarlo.' : 'Pendiente: llénelo para poder solicitar'}</small></span></a>
+      <a class="door" href="#/match">${icon('match')}<span><b>Test de match</b><small>${state.prefs ? 'Hecho. Puede cambiar sus respuestas.' : 'Ocho preguntas para ver su compatibilidad'}</small></span></a>
       <a class="door" href="#/favoritos">${icon('heart')}<span><b>Favoritos</b><small>${state.favs.length} ${state.favs.length === 1 ? 'guardada' : 'guardadas'}</small></span></a>
     </div>
 
     <section class="band"><div class="band-head"><h2>Mis mascotas en adopción</h2><a class="btn primary sm" href="#/publicar">${icon('plus')}Publicar</a></div>
       ${pets.length ? html`<div class="grid-pets">${pets.map((p) => petCard(p, state.favs))}</div>` : html`<p class="muted">No ha publicado mascotas.</p>`}</section>
     <section class="band"><div class="band-head"><h2>Mis avisos</h2><a class="btn alert sm" href="#/reportar">${icon('bell')}Publicar aviso</a></div>
-      ${lost.length ? html`<div class="lost-row wrap">${lost.map(lostCard)}</div>` : html`<p class="muted">No tiene avisos de mascotas perdidas o encontradas.</p>`}</section>
+      ${lost.length ? html`<div class="lost-row wrap">${lost.map((r) => lostCard(r))}</div>` : html`<p class="muted">No tiene avisos de mascotas perdidas o encontradas.</p>`}</section>
 
     <section class="band"><h2>Datos de mi perfil</h2>
       <form class="form" id="profile-form">

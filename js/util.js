@@ -1,4 +1,5 @@
 // Utilidades compartidas: plantillas seguras, formato, avisos, imágenes.
+import { CONFIG } from './config.js';
 
 export const raw = (s) => ({ __raw: String(s ?? '') });
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -34,7 +35,11 @@ export const L = {
   petStatus: { disponible: 'Disponible', en_proceso: 'En proceso', adoptado: 'Adoptado' },
   appStatus: { pendiente: 'Pendiente', aceptada: 'Aceptada', rechazada: 'No aceptada', completada: 'Adopción completada', retirada: 'Retirada' },
   kind: { perdida: 'Perdida', encontrada: 'Encontrada' },
+  energy: { baja: 'Tranquila', media: 'Energía media', alta: 'Mucha energía' },
 };
+// Cada foto subida a Supabase tiene al lado una miniatura (foto.jpg → foto-t.jpg) para
+// que el catálogo gaste menos datos. Si la miniatura falta, app.js vuelve a la foto completa.
+export const thumbOf = (url) => (url && /\/storage\/v1\/object\/public\/fotos\/.+\.jpg$/.test(url) ? url.replace(/\.jpg$/, '-t.jpg') : url || '');
 export const options = (map, sel, empty) => html`${empty != null ? html`<option value="">${empty}</option>` : ''}${Object.entries(map).map(([k, v]) => html`<option value="${k}" ${k === sel ? raw('selected') : ''}>${v}</option>`)}`;
 export const provOptions = (sel, empty) => html`${empty != null ? html`<option value="">${empty}</option>` : ''}${PROVINCIAS.map((p) => html`<option ${p === sel ? raw('selected') : ''}>${p}</option>`)}`;
 
@@ -49,6 +54,8 @@ export function timeAgo(iso) {
   const m = Math.round(d / 30);
   return m < 12 ? `hace ${m} ${m === 1 ? 'mes' : 'meses'}` : `hace ${Math.round(m / 12)} año(s)`;
 }
+// La fecha de hoy en la hora de la persona (toISOString daría la de Londres).
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export const fmtDate = (iso) => iso ? new Date(iso.length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString('es-CR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 export const fmtTime = (iso) => new Date(iso).toLocaleString('es-CR', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -130,7 +137,7 @@ export const formData = (form) => {
   return o;
 };
 export const waLink = (phone, text) => `https://wa.me/${phone ? '506' + String(phone).replace(/\D/g, '').slice(-8) : ''}?text=${encodeURIComponent(text)}`;
-export const pageUrl = (hashPath) => location.origin + location.pathname + '#' + hashPath;
+export const pageUrl = (hashPath) => (CONFIG.PUBLIC_URL || location.origin + location.pathname) + '#' + hashPath;
 export async function share(title, text, url) {
   if (navigator.share) { try { await navigator.share({ title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch { prompt('Copie el enlace:', url); }

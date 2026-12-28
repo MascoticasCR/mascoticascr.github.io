@@ -17,7 +17,11 @@ export function photoPicker(root, { max = 4, initial = [], label = 'Agregar foto
       const files = [...e.target.files].slice(0, max - urls.length);
       for (const f of files) {
         pending++; render();
-        try { urls.push(await db.uploadPhoto(await compressImage(f, isDemo ? 640 : 1100, isDemo ? 0.72 : 0.82))); }
+        try {
+          const full = await compressImage(f, isDemo ? 640 : 1100, isDemo ? 0.72 : 0.82);
+          const thumb = isDemo ? null : await compressImage(f, 420, 0.74);
+          urls.push(await db.uploadPhoto(full, thumb));
+        }
         catch (err) { toast(err.message || 'No se pudo subir la foto.', 'error'); }
         pending--; render();
       }

@@ -1,28 +1,35 @@
 // Mazo deslizable: arrastrar a la derecha guarda en favoritos, a la izquierda pasa.
+// Si la persona hizo el test de match, cada tarjeta muestra su compatibilidad.
 import { html, L } from './util.js';
-import { icon, verified } from './ui.js';
+import { icon, verified, ring } from './ui.js';
+import { compat } from './match.js';
 import { go } from './state.js';
 
-const card = (p, k) => html`<article class="deck-card" data-k="${k}" style="--k:${k}">
+const card = (p, k, c) => html`<article class="deck-card" data-k="${k}" style="--k:${k}">
   <img src="${p.photos?.[0] || ''}" alt="Foto de ${p.name}" draggable="false">
   <span class="stamp like">Me gusta</span><span class="stamp pass">Paso</span>
   <div class="deck-info">
-    <h3><span class="tag-ring"></span>${p.name}</h3>
+    <div class="deck-title">
+      <h3><span class="tag-ring"></span>${p.name}</h3>
+      ${c ? html`<span class="deck-ring">${ring(c.score)}<small>compatible</small></span>` : ''}
+    </div>
     <p>${L.age[p.age_group]}, ${L.size[p.size].toLowerCase()}, ${L.sex[p.sex].toLowerCase()}</p>
     <p class="where">${icon('pin')}${p.canton ? p.canton + ', ' : ''}${p.province} ${verified(p.owner)}</p>
   </div>
 </article>`;
 
-export function mountDeck(root, pets, { onLike, emptyTpl } = {}) {
+export function mountDeck(root, pets, { onLike, emptyTpl, prefs = null } = {}) {
   let i = 0;
   let lock = false;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scores = new Map();
+  const cOf = (p) => { if (!scores.has(p.id)) scores.set(p.id, compat(p, prefs)); return scores.get(p.id); };
 
   function render() {
     const stack = pets.slice(i, i + 3);
     if (!stack.length) { root.innerHTML = (emptyTpl || html`<div class="deck-empty"><p>Ya vio todas las mascotas de esta búsqueda.</p><a class="btn primary" href="#/adoptar">Ver el catálogo completo</a></div>`).__raw; return; }
     root.innerHTML = html`
-      <div class="deck-stack" tabindex="0" role="group" aria-label="Mascotas en adopción. Flecha derecha guarda, flecha izquierda pasa, Enter abre el perfil.">${stack.map(card).reverse()}</div>
+      <div class="deck-stack" tabindex="0" role="group" aria-label="Mascotas en adopción. Flecha derecha guarda, flecha izquierda pasa, Enter abre el perfil.">${stack.map((p, k) => card(p, k, cOf(p))).reverse()}</div>
       <div class="deck-actions">
         <button class="round pass" data-act="pass" aria-label="Pasar a la siguiente">${icon('x')}</button>
         <button class="btn sun" data-act="open">Ver perfil de ${stack[0].name}</button>
@@ -43,7 +50,7 @@ export function mountDeck(root, pets, { onLike, emptyTpl } = {}) {
     lock = true;
     const p = pets[i];
     const top = root.querySelector('.deck-card[data-k="0"]');
-    const done = () => { i++; lock = false; if (dir === 'like') onLike?.(p); render(); if (focusBack) root.querySelector('.deck-stack')?.focus({ preventScroll: true }); };
+    const done = () => { i++; lock = false; if (dir === 'like') onLike?.(p, cOf(p)); render(); if (focusBack) root.querySelector('.deck-stack')?.focus({ preventScroll: true }); };
     if (reduce || !top) return done();
     top.classList.add('fly', dir);
     top.style.transform = `translateX(${dir === 'like' ? 130 : -130}%) rotate(${dir === 'like' ? 18 : -18}deg)`;

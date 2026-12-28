@@ -7,4 +7,9 @@
 export const CONFIG = {
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',
+  // Dirección pública para los enlaces y códigos QR. Vacía = la dirección donde se abre la página.
+  // Si algún día la página pasa a un dominio propio, se puede fijar aquí (termina en /).
+  PUBLIC_URL: 'https://mascoticascr.github.io/',
+  // Solo para la vista previa privada en Claude. En la página real queda en false.
+  PREVIEW: false,
 };
