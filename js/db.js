@@ -83,7 +83,8 @@ function makeLocal() {
 
     // Devuelve una página de resultados; la lista trae .total con el total de la búsqueda.
     async listPets(f = {}, { limit = 300, offset = 0 } = {}) {
-      const all = S.pets.filter((p) => (f.owner_id ? p.owner_id === f.owner_id : true) && (f.anyStatus ? true : OPEN.includes(p.status)) && petMatches(p, f)).sort(byNew);
+      const nowIso = now();
+      const all = S.pets.filter((p) => (f.owner_id ? p.owner_id === f.owner_id : true) && (f.anyStatus ? true : OPEN.includes(p.status) && !(p.expires_at && p.expires_at < nowIso)) && petMatches(p, f)).sort(byNew);
       const page = all.slice(offset, offset + limit).map(withOwner);
       page.total = all.length;
       return page;
@@ -236,7 +237,7 @@ async function makeSupabase() {
     async listPets(f = {}, { limit = 300, offset = 0 } = {}) {
       let q = sb.from('pets').select(PET, { count: 'exact' }).order('created_at', { ascending: false }).range(offset, offset + limit - 1);
       if (f.owner_id) q = q.eq('owner_id', f.owner_id);
-      if (!f.anyStatus) q = q.in('status', OPEN);
+      if (!f.anyStatus) q = q.in('status', OPEN).gt('expires_at', new Date().toISOString());
       for (const k of ['species', 'size', 'age_group', 'sex', 'province']) if (f[k]) q = q.eq(k, f[k]);
       const text = String(f.q || '').replace(/[,()%*\\:"'.]/g, ' ').replace(/\s+/g, ' ').trim();
       if (text) q = q.or(['name', 'breed', 'description', 'canton', 'province'].map((c) => `${c}.ilike.%${text}%`).join(','));

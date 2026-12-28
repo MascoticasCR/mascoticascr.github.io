@@ -46,8 +46,14 @@ create table public.pets (
   good_with_cats boolean not null default false,
   special_needs text,
   status text not null default 'disponible' check (status in ('disponible', 'en_proceso', 'adoptado')),
+  -- Anuncios importados con permiso (ver actualizar-2026-12-28.sql). Solo desde el panel.
+  source_name text check (source_name is null or char_length(source_name) <= 120),
+  source_url text check (source_url is null or source_url ~ '^https?://'),
+  source_contact text check (source_contact is null or char_length(source_contact) <= 200),
+  expires_at timestamptz not null default 'infinity',
   created_at timestamptz not null default now()
 );
+create index pets_expires on public.pets (expires_at);
 create index pets_status_created on public.pets (status, created_at desc);
 create index pets_owner on public.pets (owner_id);
 
@@ -158,6 +164,24 @@ begin
   end if;
   return new;
 end $$;
+
+create or replace function public.protect_pet_source() returns trigger
+language plpgsql as $$
+begin
+  if auth.uid() is not null then
+    if tg_op = 'INSERT' then
+      new.source_name := null; new.source_url := null; new.source_contact := null; new.expires_at := 'infinity';
+    else
+      new.source_name := old.source_name; new.source_url := old.source_url;
+      new.source_contact := old.source_contact; new.expires_at := old.expires_at;
+    end if;
+  end if;
+  return new;
+end $$;
+
+create trigger pets_protect_source
+  before insert or update on public.pets
+  for each row execute function public.protect_pet_source();
 
 create trigger profiles_protect
   before update on public.profiles

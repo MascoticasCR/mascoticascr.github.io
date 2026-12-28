@@ -482,3 +482,9 @@ details summary { cursor: pointer; font-weight: 800; color: var(--azul); padding
 .near-note .ic { color: var(--azul); margin-top: .15em; }
 .lost-card .row.tight { margin-bottom: .1rem; }
 .lost-card .dist { color: var(--azul); }
+
+/* Anuncios importados con permiso de un refugio */
+.pet-body .via { margin: .35rem 0 0; font-size: .82rem; color: var(--muted); }
+.source-box { background: var(--blanco); border-left: 4px solid var(--mango); border-radius: 14px; padding: .9rem 1rem; margin: 1rem 0; }
+.source-box p { margin: 0 0 .45rem; }
+.source-box p:last-of-type { margin-bottom: .6rem; }

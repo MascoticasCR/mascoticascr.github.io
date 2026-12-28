@@ -136,6 +136,16 @@ export const formData = (form) => {
   $$('input[type=checkbox]', form).forEach((c) => { if (c.name) o[c.name] = c.checked; });
   return o;
 };
+// Enlace para contactar a quien cuida un anuncio importado: correo, página o teléfono (WhatsApp).
+export function contactHref(c, text = '') {
+  const v = String(c || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return `mailto:${v}?subject=${encodeURIComponent(text)}`;
+  if (v.replace(/\D/g, '').length >= 8) return waLink(v, text);
+  return '';
+}
+export const isImported = (p) => !!p?.source_name;
 export const waLink = (phone, text) => `https://wa.me/${phone ? '506' + String(phone).replace(/\D/g, '').slice(-8) : ''}?text=${encodeURIComponent(text)}`;
 export const pageUrl = (hashPath) => (CONFIG.PUBLIC_URL || location.origin + location.pathname) + '#' + hashPath;
 export async function share(title, text, url) {

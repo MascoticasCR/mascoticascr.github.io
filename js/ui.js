@@ -65,6 +65,7 @@ export function petCard(p, favs = [], prefs = null) {
       <h3><a href="#/mascota/${p.id}">${p.name}</a></h3>
       <p class="where">${icon('pin')}${p.canton ? p.canton + ', ' : ''}${p.province}</p>
       <div class="chips">${petTags(p)}</div>
+      ${p.source_name ? html`<p class="via">Con permiso de ${p.source_name}</p>` : ''}
     </div>
   </article>`;
 }

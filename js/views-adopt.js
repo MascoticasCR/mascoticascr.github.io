@@ -1,6 +1,6 @@
 // Adopción: catálogo, descubrir, perfil de mascota, publicar, favoritos, perfil público.
 import { db } from './db.js';
-import { html, el, $, $$, L, toast, dialog, confirmDialog, busy, formData, options, provOptions, waLink, pageUrl, share, timeAgo } from './util.js';
+import { html, el, $, $$, L, toast, dialog, confirmDialog, busy, formData, options, provOptions, waLink, pageUrl, share, timeAgo, contactHref, isImported } from './util.js';
 import { icon, petCard, petTags, verified, avatar, empty, pageHead, field, check, ring, whyList } from './ui.js';
 import { mountDeck } from './deck.js';
 import { photoPicker } from './photos.js';
@@ -121,7 +121,16 @@ export function reportDialog(type, id) {
   });
 }
 
+// Los anuncios importados no usan solicitudes: se contacta directo a quien cuida al animal.
+function contactSource(pet) {
+  const href = contactHref(pet.source_contact, `Quiero adoptar a ${pet.name} (lo vi en Mascoticas)`);
+  if (href) return window.open(href, '_blank', 'noopener');
+  if (pet.source_url) return window.open(pet.source_url, '_blank', 'noopener');
+  toast('Este anuncio no tiene contacto. Escríbale a ' + pet.source_name + '.');
+}
+
 async function startApply(pet) {
+  if (isImported(pet)) return contactSource(pet);
   if (!needLogin('/mascota/' + pet.id)) return;
   const form = await db.getForm();
   if (!form) {
@@ -147,8 +156,9 @@ const yesNo = (v, label) => html`<li class="${v ? 'yes' : 'no'}">${icon(v ? 'che
 export async function PetDetail([id]) {
   const p = await db.getPet(id);
   if (!p) return el(empty('Esta publicación ya no existe', 'Puede que la mascota ya tenga hogar.', html`<a class="btn primary" href="#/adoptar">Ver otras mascotas</a>`));
+  const imported = isImported(p);
   const mine = p.owner_id === db.userId();
-  const myApp = mine ? null : await db.myApplicationFor(p.id);
+  const myApp = mine || imported ? null : await db.myApplicationFor(p.id);
   const fav = state.favs.includes(p.id);
   const url = pageUrl('/mascota/' + p.id);
   const shareText = `${p.name} busca hogar en ${p.province}. Conozca su historia en Mascoticas: ${url}`;
@@ -185,7 +195,12 @@ export async function PetDetail([id]) {
 
         ${compatBlock}
 
-        <a class="owner" href="#/u/${p.owner_id}">${avatar(p.owner)}<span><b>${p.owner?.name || 'Usuario'}</b> ${verified(p.owner)}<small>${p.owner?.account_type === 'organizacion' ? 'Organización de rescate' : 'Persona particular'}</small></span></a>
+        ${imported ? html`<div class="source-box">
+            <p><b>${p.name} está con ${p.source_name}.</b> Publicamos este anuncio con su permiso para que llegue a más gente.</p>
+            <p class="muted small">El proceso de adopción lo lleva ${p.source_name}, con sus propios requisitos. Algunos refugios piden una contribución para gastos veterinarios: pregúntelo al escribir.</p>
+            ${p.source_url ? html`<a class="link" href="${p.source_url}" target="_blank" rel="noopener">Ver el anuncio original</a>` : ''}
+          </div>`
+        : html`<a class="owner" href="#/u/${p.owner_id}">${avatar(p.owner)}<span><b>${p.owner?.name || 'Usuario'}</b> ${verified(p.owner)}<small>${p.owner?.account_type === 'organizacion' ? 'Organización de rescate' : 'Persona particular'}</small></span></a>`}
 
         ${mine ? html`<div class="owner-tools">
             <p class="note">Esta es su publicación.</p>
@@ -194,6 +209,7 @@ export async function PetDetail([id]) {
           </div>`
         : p.status === 'adoptado' ? html`<p class="note ok">${p.name} ya encontró hogar.</p>`
         : myApp ? html`<div class="note"><b>Ya envió una solicitud.</b> Estado: ${L.appStatus[myApp.status]}. <a class="link" href="#/solicitudes">Ver mis solicitudes</a></div>`
+        : imported ? html`<button class="btn primary big" id="apply">Escribirle a ${p.source_name}</button>`
         : html`<button class="btn primary big" id="apply">Quiero adoptar a ${p.name}</button>`}
 
         <div class="row actions">
@@ -203,7 +219,7 @@ export async function PetDetail([id]) {
           <button class="btn ghost" id="share">Copiar enlace</button>
           ${mine ? '' : html`<button class="btn ghost danger-text" id="report">${icon('flag')}Reportar</button>`}
         </div>
-        ${mine ? html`<p class="hint">La imagen para historias lleva un código QR que abre esta página: compártala en Instagram, Facebook o el estado de WhatsApp.</p>` : html`<p class="hint">Adoptar aquí no tiene costo. Si alguien le pide dinero por el animal, repórtelo.</p>`}
+        ${mine ? html`<p class="hint">La imagen para historias lleva un código QR que abre esta página: compártala en Instagram, Facebook o el estado de WhatsApp.</p>` : imported ? '' : html`<p class="hint">Adoptar aquí no tiene costo. Si alguien le pide dinero por el animal, repórtelo.</p>`}
       </div>
     </div>`);
   $$('[data-photo]', v).forEach((b) => b.addEventListener('click', () => { $('#main-photo', v).src = b.dataset.photo; $$('[data-photo]', v).forEach((x) => x.classList.toggle('on', x === b)); }));
