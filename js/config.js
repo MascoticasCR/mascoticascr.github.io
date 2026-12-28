@@ -5,8 +5,8 @@
 // (Project Settings → API). La "anon key" es pública por diseño: la seguridad
 // la dan las reglas del archivo supabase/schema.sql.
 export const CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://pvbersmffftijfzyluub.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_NQl5CsudnbhVpltPiWwvBw_1tSS0F8b',
   // Dirección pública para los enlaces y códigos QR. Vacía = la dirección donde se abre la página.
   // Si algún día la página pasa a un dominio propio, se puede fijar aquí (termina en /).
   PUBLIC_URL: 'https://mascoticascr.github.io/',

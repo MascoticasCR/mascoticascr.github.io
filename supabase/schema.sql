@@ -200,6 +200,13 @@ alter table public.lost_reports enable row level security;
 alter table public.flags enable row level security;
 alter table public.pet_updates enable row level security;
 
+-- Permisos de la API. Los proyectos nuevos de Supabase ya no los dan solos;
+-- las políticas de abajo siguen decidiendo qué filas ve o cambia cada quien.
+grant usage on schema public to anon, authenticated;
+grant select on public.profiles, public.pets, public.lost_reports, public.pet_updates to anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
+
 create policy "perfiles: lectura publica" on public.profiles for select using (true);
 create policy "perfiles: editar el propio" on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
