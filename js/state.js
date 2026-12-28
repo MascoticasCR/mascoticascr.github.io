@@ -27,9 +27,12 @@ export function setForm(form) {
 
 export async function refreshSession() {
   const id = db.userId();
-  try { state.profile = id ? await db.getProfile(id) : null; } catch { state.profile = null; }
-  try { state.favs = await db.listFavorites(); } catch { state.favs = []; }
-  try { state.form = id ? await db.getForm() : null; } catch { state.form = null; }
+  // Las tres a la vez: antes iban en fila y cada una esperaba a la anterior.
+  [state.profile, state.favs, state.form] = await Promise.all([
+    id ? db.getProfile(id).catch(() => null) : null,
+    db.listFavorites().catch(() => []),
+    id ? db.getForm().catch(() => null) : null,
+  ]);
   state.prefs = mergePrefs(localPrefs(), state.form);
 }
 export const currentPath = () => location.hash.slice(1) || '/';

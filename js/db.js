@@ -185,7 +185,7 @@ const AUTH_ERRORS = [
   [/rate limit|too many/i, 'Demasiados intentos. Espere unos minutos.'],
   [/duplicate key.*applications/i, 'Ya envió una solicitud para esta mascota.'],
   [/row-level security/i, 'No tiene permiso para hacer esto.'],
-  [/failed to fetch|network/i, 'Sin conexión. Revise su internet e intente de nuevo.'],
+  [/failed to fetch|network|load failed|abort/i, 'No hay respuesta del servidor. Revise su internet e intente de nuevo.'],
   [/different from the old password|same.?password/i, 'La contraseña nueva debe ser distinta de la anterior.'],
   [/weak.?password|password is known/i, 'Esa contraseña es muy fácil de adivinar. Pruebe con otra.'],
   [/auth session missing|jwt expired/i, 'Su sesión venció. Entre de nuevo.'],
@@ -194,7 +194,16 @@ const tr = (msg) => (AUTH_ERRORS.find(([re]) => re.test(msg)) || [0, msg])[1];
 
 async function makeSupabase() {
   await loadScript('vendor/supabase.js');
-  const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+  // Si la base no contesta una lectura en 10 segundos, se corta para poder avisar. Lo que escribe nunca se corta.
+  const conLimite = (url, opt = {}) => {
+    const m = (opt.method || 'GET').toUpperCase();
+    if (m !== 'GET' && m !== 'HEAD') return fetch(url, opt);
+    const c = new AbortController();
+    const reloj = setTimeout(() => c.abort(), 10000);
+    if (opt.signal) { if (opt.signal.aborted) c.abort(); else opt.signal.addEventListener('abort', () => c.abort(), { once: true }); }
+    return fetch(url, { ...opt, signal: c.signal }).finally(() => clearTimeout(reloj));
+  };
+  const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { global: { fetch: conLimite } });
   let user = null;
   const listeners = new Set();
   const ok = ({ data, error }) => { if (error) throw new Error(tr(error.message)); return data; };

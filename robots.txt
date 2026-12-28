@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mascoticascr.github.io/sitemap.xml

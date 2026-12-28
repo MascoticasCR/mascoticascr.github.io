@@ -8,7 +8,11 @@ import { state } from './state.js';
 import { likePet } from './views-adopt.js';
 
 export async function Home() {
-  const [pets, lost, stats, updates] = await Promise.all([db.listPets(), db.listLost(), db.stats(), db.listUpdates(3)]);
+  // Cada bloque se pide aparte: si uno falla, la portada igual abre con lo demás.
+  const res = await Promise.allSettled([db.listPets(), db.listLost(), db.stats(), db.listUpdates(3)]);
+  const val = (i, alt) => (res[i].status === 'fulfilled' && res[i].value) || alt;
+  const [pets, lost, stats, updates] = [val(0, []), val(1, []), val(2, {}), val(3, [])];
+  const caida = res[0].status === 'rejected' || res[1].status === 'rejected';
   const me = db.userId();
   const prefs = state.prefs;
   const fresh = pets.filter((p) => p.status === 'disponible');
@@ -17,6 +21,7 @@ export async function Home() {
     ? fresh.map((p) => ({ p, s: compat(p, prefs)?.score ?? 0 })).sort((a, b) => b.s - a.s).map((x) => x.p)
     : fresh).filter((p) => p.owner_id !== me).slice(0, 12);
   const v = el(html`
+    ${caida ? html`<div class="sin-datos" role="alert"><p><b>No pudimos cargar las publicaciones.</b> Si su mascota se perdió, los primeros pasos están en las guías y se pueden leer ya.</p><div class="row"><a class="btn primary sm" href="#/guias">Ver qué hacer</a><button class="btn ghost sm" type="button" id="reintentar">Reintentar</button></div></div>` : ''}
     <section class="hero">
       <div class="hero-copy">
         <h1>Hay una mascotica esperando por usted.</h1>
@@ -78,12 +83,13 @@ export async function Home() {
       <p>Cree una cuenta de organización, publique todos sus animales y reciba solicitudes ya filtradas. Pida la insignia de verificación cuando tenga su perfil listo.</p></div>
       <a class="btn sun" href="#/entrar?modo=registro&tipo=organizacion">Crear cuenta de organización</a>
     </section>`);
+  $('#reintentar', v)?.addEventListener('click', () => location.reload());
   v.onMount = () => mountDeck($('#deck', v), deckPets, {
     onLike: likePet,
     prefs,
     emptyTpl: deckPets.length
       ? html`<div class="deck-empty"><p>Esas eran ${prefs ? 'las que más combinan con usted' : 'las más recientes'}. En el catálogo hay más.</p><a class="btn primary" href="#/adoptar">Ver el catálogo completo</a></div>`
-      : html`<div class="deck-empty"><p>Todavía no hay mascotas publicadas. La primera puede ser la suya.</p><a class="btn primary" href="#/publicar">Dar en adopción</a></div>`,
+      : html`<div class="deck-empty"><p>${caida ? 'Aquí van las mascotas en adopción. Ahora no se pudieron cargar.' : 'Todavía no hay mascotas publicadas. La primera puede ser la suya.'}</p><a class="btn primary" href="#/publicar">Dar en adopción</a></div>`,
   });
   return v;
 }
